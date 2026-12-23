@@ -1,0 +1,224 @@
+@startuml
+!include lib/c4/C4_Container.puml
+
+Person(buyer_ng, "Покупатель (Нигерия)", "Android <$150, 3G/LTE, PWA, USSD, SMS")
+Person(buyer_ke, "Покупатель (Кения)", "Android <$150, 3G/LTE, PWA, USSD, SMS")
+Person(buyer_za, "Покупатель (ЮАР)", "Android <$150, 4G, PWA, USSD, SMS")
+Person(seller, "Продавец", "SMB, WhatsApp Business, USSD, SMS")
+Person(admin, "Администратор", "CEO, CFO, CTO")
+
+' ============================================================================
+' ВНЕШНИЕ СИСТЕМЫ
+' ============================================================================
+System_Ext(flutterwave, "Flutterwave API", "Платёжный агрегатор (основной)")
+System_Ext(mpesa, "M-Pesa API", "Мобильные деньги (Кения)")
+System_Ext(paystack, "Paystack API", "Платёжный агрегатор (резервный)")
+System_Ext(sendbox, "Sendbox API", "Логистика Нигерия")
+System_Ext(sendy, "Sendy API", "Логистика Кения")
+System_Ext(whatsapp, "WhatsApp Business API", "Чат с продавцами, уведомления")
+System_Ext(twilio, "Twilio SMS/USSD", "SMS-шлюз (основной)")
+System_Ext(afrihost, "Afrihost SMS", "SMS-шлюз (резервный)")
+
+' ============================================================================
+' РЕГИОН 1: НИГЕРИЯ (Лагос) — On-prem
+' ============================================================================
+System_Boundary(ng_region, "Регион 1: Нигерия (Лагос) — On-prem (MainOne / Rack Centre)") {
+    Container(ng_pwa, "PWA (Service Worker)", "React, кэш 10 MB", "Каталог, корзина, оплата")
+
+    Container_Boundary(ng_monolith, "Модульный монолит (Go) — полный стек + каталог (источник)") {
+        Container(ng_api, "API Gateway", "NGINX Ingress", "Rate limiting, JWT, SSL")
+        Container(ng_catalog, "Модуль каталога", "Go", "SKU (5000), поиск (триграммы PG)")
+        Container(ng_orders, "Модуль заказов", "Go", "Корзина, оформление, возвраты")
+        Container(ng_payment, "Модуль оплаты", "Go + Circuit Breaker", "Flutterwave → Paystack")
+        Container(ng_auth, "Модуль аутентификации", "Go + Casbin", "JWT, RBAC, согласия NDPR")
+        Container(ng_notifications, "Модуль уведомлений", "Go", "SMS, WhatsApp, Email, Push")
+        Container(ng_analytics, "Модуль аналитики", "Go", "Бизнес-метрики (ClickHouse)")
+    }
+
+    Container_Boundary(ng_storage, "Хранилища — единый стек (PostgreSQL + Redis + NATS + MinIO)") {
+        ContainerDb(ng_db, "PostgreSQL (Patroni)", "PG 16, AES-256 CMK", "PII + платежи + заказы + каталог")
+        ContainerDb(ng_cache, "Redis (Valkey)", "Кэш", "Сессии, популярные товары, поиск")
+        ContainerDb(ng_queue, "NATS (JetStream)", "Очереди", "Асинхронные события, уведомления, retry")
+        ContainerDb(ng_minio, "MinIO (S3-совместимое)", "Объектное хранилище", "Фото товаров, WAL-архивы, бэкапы")
+    }
+}
+
+' ============================================================================
+' РЕГИОН 2: КЕНИЯ (Найроби) — On-prem
+' ============================================================================
+System_Boundary(ke_region, "Регион 2: Кения (Найроби) — On-prem (Africa Data Centres)") {
+    Container(ke_pwa, "PWA (Service Worker)", "React, кэш 10 MB", "Каталог, корзина, оплата")
+
+    Container_Boundary(ke_monolith, "Модульный монолит (Go) — полный стек (кэш каталога из NG)") {
+        Container(ke_api, "API Gateway", "NGINX Ingress", "Rate limiting, JWT, SSL")
+        Container(ke_catalog, "Модуль каталога", "Go", "SKU (кэш Redis из NG)")
+        Container(ke_orders, "Модуль заказов", "Go", "Корзина, оформление, возвраты")
+        Container(ke_payment, "Модуль оплаты", "Go + Circuit Breaker", "M-Pesa, Flutterwave")
+        Container(ke_auth, "Модуль аутентификации", "Go + Casbin", "JWT, RBAC, согласия DPA")
+        Container(ke_notifications, "Модуль уведомлений", "Go", "SMS, WhatsApp, Email, Push")
+        Container(ke_analytics, "Модуль аналитики", "Go", "Бизнес-метрики (ClickHouse)")
+    }
+
+    Container_Boundary(ke_storage, "Хранилища — единый стек (PostgreSQL + Redis + NATS + MinIO)") {
+        ContainerDb(ke_db, "PostgreSQL (Patroni)", "PG 16, AES-256 CMK", "Платежи (KICA) + заказы (только KE)")
+        ContainerDb(ke_cache, "Redis (Valkey)", "Кэш", "Каталог (реплика из NG), сессии")
+        ContainerDb(ke_queue, "NATS (JetStream)", "Очереди", "Платежи, уведомления")
+        ContainerDb(ke_minio, "MinIO (S3-совместимое)", "Объектное хранилище", "Бэкапы, WAL-архивы")
+    }
+}
+
+' ============================================================================
+' РЕГИОН 3: ЮАР (Кейптаун) — AWS af-south-1
+' ============================================================================
+System_Boundary(za_region, "Регион 3: ЮАР (Кейптаун) — AWS af-south-1") {
+    Container(za_pwa, "PWA (Service Worker)", "React, кэш 10 MB", "Каталог, корзина, оплата")
+
+    Container_Boundary(za_monolith, "Модульный монолит (Go) — полный стек (кэш каталога из NG)") {
+        Container(za_api, "API Gateway", "ALB Ingress", "Rate limiting, JWT, SSL")
+        Container(za_catalog, "Модуль каталога", "Go", "SKU (кэш ElastiCache из NG)")
+        Container(za_orders, "Модуль заказов", "Go", "Корзина, оформление, возвраты")
+        Container(za_payment, "Модуль оплаты", "Go + Circuit Breaker", "Flutterwave")
+        Container(za_auth, "Модуль аутентификации", "Go + Casbin", "JWT, RBAC, согласия POPIA")
+        Container(za_notifications, "Модуль уведомлений", "Go", "SMS, WhatsApp, Email, Push")
+        Container(za_analytics, "Модуль аналитики", "Go", "Бизнес-метрики (ClickHouse)")
+    }
+
+    Container_Boundary(za_storage, "Хранилища — единый стек (PostgreSQL + Redis + NATS + S3)") {
+        ContainerDb(za_db, "PostgreSQL (RDS Multi-AZ)", "PG 16, AES-256 KMS", "PII (POPIA) + заказы + платежи ZA")
+        ContainerDb(za_cache, "ElastiCache (Redis)", "Кэш", "Каталог (реплика из NG), сессии")
+        ContainerDb(za_queue, "Amazon MQ (NATS)", "Очереди", "Заказы, уведомления")
+        ContainerDb(za_s3, "S3 (AWS)", "Объектное хранилище", "Бэкапы, WAL-архивы")
+    }
+}
+
+' ============================================================================
+' ГЛОБАЛЬНЫЕ СЕРВИСЫ — AWS af-south-1
+' ============================================================================
+Container_Boundary(global, "Глобальные сервисы — AWS af-south-1") {
+    ContainerDb(clickhouse, "ClickHouse", "Обезличенная аналитика", "Дашборд CEO, тренды, ML")
+    Container(grafana, "Grafana", "Метрики + SLO + бизнес", "Дашборды SRE и CEO")
+}
+
+' ============================================================================
+' СВЯЗИ: ПОЛЬЗОВАТЕЛИ → СИСТЕМА
+' ============================================================================
+
+' Покупатели — каждый в свой регион (GeoDNS)
+Rel(buyer_ng, ng_pwa, "HTTPS (3G)", "PWA, кэш Service Worker")
+Rel(buyer_ng, ng_notifications, "SMS/USSD", "Подтверждение заказа, код получения")
+Rel(buyer_ke, ke_pwa, "HTTPS (3G)", "PWA, кэш Service Worker")
+Rel(buyer_ke, ke_notifications, "SMS/USSD", "Подтверждение заказа, код получения")
+Rel(buyer_za, za_pwa, "HTTPS (4G)", "PWA, кэш Service Worker")
+Rel(buyer_za, za_notifications, "SMS/USSD", "Подтверждение заказа, код получения")
+
+' Продавцы — через WhatsApp единый шлюз (глобальный)
+Rel(seller, whatsapp, "WhatsApp Business", "Онбординг, уведомления")
+
+' Администратор — единый дашборд (Grafana + ClickHouse)
+Rel(admin, grafana, "HTTPS", "Дашборд CEO, SLO, бизнес-метрики")
+
+' ============================================================================
+' ВНУТРИРЕГИОНАЛЬНЫЕ СВЯЗИ (НИГЕРИЯ)
+' ============================================================================
+Rel(ng_pwa, ng_api, "HTTPS", "REST/JSON")
+
+Rel(ng_api, ng_catalog, "gRPC", "")
+Rel(ng_api, ng_orders, "gRPC", "")
+Rel(ng_api, ng_payment, "gRPC", "")
+Rel(ng_api, ng_auth, "gRPC", "")
+Rel(ng_api, ng_notifications, "gRPC", "")
+Rel(ng_api, ng_analytics, "gRPC", "")
+
+Rel(ng_catalog, ng_db, "SQL", "Товары, категории, SKU")
+Rel(ng_catalog, ng_cache, "Redis", "Кэш популярных товаров")
+Rel(ng_orders, ng_db, "SQL", "Заказы, корзины")
+Rel(ng_orders, ng_queue, "NATS", "События (создан, оплачен, отправлен)")
+Rel(ng_payment, ng_db, "SQL", "Транзакции, возвраты")
+Rel(ng_payment, flutterwave, "REST (основной)", "Платежи")
+Rel(ng_payment, paystack, "REST (failover)", "При 3+ ошибках Flutterwave")
+Rel(ng_auth, ng_db, "SQL", "PII, согласия NDPR")
+Rel(ng_notifications, twilio, "REST (основной)", "SMS/USSD")
+Rel(ng_notifications, afrihost, "REST (failover)", "SMS (резервный)")
+Rel(ng_notifications, whatsapp, "Cloud API", "WhatsApp")
+Rel(ng_notifications, ng_queue, "NATS", "События уведомлений")
+Rel(ng_analytics, clickhouse, "Batch insert / 1 час", "Обезличенные метрики")
+
+' ============================================================================
+' ВНУТРИРЕГИОНАЛЬНЫЕ СВЯЗИ (КЕНИЯ)
+' ============================================================================
+Rel(ke_pwa, ke_api, "HTTPS", "REST/JSON")
+
+Rel(ke_api, ke_catalog, "gRPC", "")
+Rel(ke_api, ke_orders, "gRPC", "")
+Rel(ke_api, ke_payment, "gRPC", "")
+Rel(ke_api, ke_auth, "gRPC", "")
+Rel(ke_api, ke_notifications, "gRPC", "")
+Rel(ke_api, ke_analytics, "gRPC", "")
+
+Rel(ke_catalog, ke_cache, "Redis", "Кэш каталога (данные из Нигерии)")
+Rel(ke_orders, ke_db, "SQL", "Заказы, корзины")
+Rel(ke_orders, ke_queue, "NATS", "События")
+Rel(ke_payment, ke_db, "SQL", "Транзакции (KICA)")
+Rel(ke_payment, mpesa, "REST (основной)", "M-Pesa (Кения)")
+Rel(ke_payment, flutterwave, "REST (резерв)", "M-Pesa через Flutterwave")
+Rel(ke_auth, ke_db, "SQL", "PII, согласия (копия)")
+Rel(ke_notifications, twilio, "REST (основной)", "SMS/USSD")
+Rel(ke_notifications, afrihost, "REST (failover)", "SMS (резервный)")
+Rel(ke_notifications, whatsapp, "Cloud API", "WhatsApp")
+Rel(ke_notifications, ke_queue, "NATS", "События уведомлений")
+Rel(ke_analytics, clickhouse, "Batch insert / 1 час", "Обезличенные метрики")
+
+' ============================================================================
+' ВНУТРИРЕГИОНАЛЬНЫЕ СВЯЗИ (ЮАР)
+' ============================================================================
+Rel(za_pwa, za_api, "HTTPS", "REST/JSON")
+
+Rel(za_api, za_catalog, "gRPC", "")
+Rel(za_api, za_orders, "gRPC", "")
+Rel(za_api, za_payment, "gRPC", "")
+Rel(za_api, za_auth, "gRPC", "")
+Rel(za_api, za_notifications, "gRPC", "")
+Rel(za_api, za_analytics, "gRPC", "")
+
+Rel(za_catalog, za_cache, "Redis", "Кэш каталога (данные из Нигерии)")
+Rel(za_orders, za_db, "SQL", "Заказы, корзины")
+Rel(za_orders, za_queue, "NATS", "События")
+Rel(za_payment, za_db, "SQL", "Транзакции")
+Rel(za_payment, flutterwave, "REST", "Платежи")
+Rel(za_auth, za_db, "SQL", "PII, согласия POPIA")
+Rel(za_notifications, twilio, "REST (основной)", "SMS/USSD")
+Rel(za_notifications, afrihost, "REST (failover)", "SMS (резервный)")
+Rel(za_notifications, whatsapp, "Cloud API", "WhatsApp")
+Rel(za_notifications, za_queue, "NATS", "События уведомлений")
+Rel(za_analytics, clickhouse, "Batch insert / 1 час", "Обезличенные метрики")
+
+' ============================================================================
+' МЕЖРЕГИОНАЛЬНЫЕ СВЯЗИ
+' ============================================================================
+
+' 1. Репликация каталога (только обезличенные данные: SKU, цены, наличие)
+' Нигерия — источник каталога. Реплицируется в кэш Кении и ЮАР.
+Rel(ng_db, ke_cache, "Debezium → NATS → Redis", "Репликация каталога (< 5 сек, без PII)")
+Rel(ng_db, za_cache, "Debezium → NATS → ElastiCache", "Репликация каталога (< 5 сек, без PII)")
+
+' 2. Репликация обезличенных заказов и метрик в ClickHouse (аналитика, без PII)
+Rel(ng_analytics, clickhouse, "Batch insert / 1 час", "Обезличенные заказы (без PII)")
+Rel(ke_analytics, clickhouse, "Batch insert / 1 час", "Обезличенные заказы (без PII)")
+Rel(za_analytics, clickhouse, "Batch insert / 1 час", "Обезличенные заказы (без PII)")
+
+' 3. Внешние логистические системы
+Rel(ng_orders, sendbox, "REST", "Логистика (Нигерия)")
+Rel(ke_orders, sendy, "REST", "Логистика (Кения)")
+
+' 4. PII НЕ реплицируется между регионами (NDPR / KICA)
+' Намеренно отсутствует. Нарушало бы законодательство.
+
+' ============================================================================
+' НАБЛЮДАЕМОСТЬ
+' ============================================================================
+Rel(ng_monolith, grafana, "Prometheus /metrics", "Метрики")
+Rel(ke_monolith, grafana, "Prometheus /metrics", "Метрики")
+Rel(za_monolith, grafana, "Prometheus /metrics", "Метрики")
+Rel(clickhouse, grafana, "SQL", "Бизнес-метрики")
+
+@enduml
