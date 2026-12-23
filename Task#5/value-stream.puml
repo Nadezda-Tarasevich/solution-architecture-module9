@@ -1,0 +1,145 @@
+@startuml
+!theme plain
+
+' ============================================================
+' Value Stream Map — Africa Delivery
+' Горизонтальный поток ценности
+' ============================================================
+
+' --- Направление ---
+left to right direction
+
+' --- Глобальные стили ---
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+
+' --- Стили для блоков (Stages & Capabilities) ---
+skinparam rectangle {
+    BackgroundColor #E6F2FF
+    BorderColor #333333
+    FontColor #333333
+    RoundCorner 5
+    BorderThickness 1
+}
+
+' --- Стили для фреймов (Сквозные процессы) ---
+skinparam frame {
+    BackgroundColor #F9F9F9
+    BorderColor #CCCCCC
+    FontColor #666666
+    RoundCorner 5
+}
+
+' --- Стили для стрелок ---
+skinparam arrow {
+    Color #333333
+    FontColor #333333
+    ThickLine true ' Работает в большинстве версий, если нет конфликта
+}
+
+skinparam linetype ortho
+
+' ============================================================
+' ОСНОВНОЙ ПОТОК (Value Stream)
+' ============================================================
+
+' Стадия 1: Привлечение
+rectangle "1️ Привлечение\nпродавцов и товаров" as stage1 {
+    rectangle "Онбординг\n(WhatsApp, USSD)" as cap_seller_onboarding #PaleGreen
+    rectangle "Каталог\nтоваров" as cap_catalog #PaleGreen
+    rectangle "Верификация\n(KYC)" as cap_kyc #LightYellow
+}
+
+' Стадия 2: Поиск
+rectangle "2️ Поиск и выбор\nтовара" as stage2 {
+    rectangle "Поиск и\nфильтры" as cap_search #PaleGreen
+    rectangle "Контент\n(фото, описание)" as cap_content #LightCoral
+    rectangle "Рекомендации" as cap_recommend #LightYellow
+}
+
+' Стадия 3: Оплата
+rectangle "3️ Оформление\nзаказа и оплата" as stage3 {
+    rectangle "Корзина\nи оформление" as cap_cart #PaleGreen
+    rectangle "Платежи\n(Flutterwave, M-Pesa)" as cap_payments #PaleGreen
+    rectangle "Комиссии" as cap_fees #PaleGreen
+}
+
+' Стадия 4: Логистика
+rectangle "4️ Обработка и\nдоставка" as stage4 {
+    rectangle "Обработка\nзаказа" as cap_order_processing #PaleGreen
+    rectangle "Доставка\n(Sendbox/Sendy)" as cap_delivery #PaleGreen
+    rectangle "Отслеживание" as cap_tracking #PaleGreen
+    rectangle "ПВЗ" as cap_pickup #LightCoral
+}
+
+' Стадия 5: Завершение сделки
+rectangle "5️ Получение и\nвозврат" as stage5 {
+    rectangle "Подтверждение\nполучения" as cap_confirmation #PaleGreen
+    rectangle "Возвраты и споры" as cap_returns #PaleGreen
+    rectangle "Выплаты\n(D+3)" as cap_payouts #PaleGreen
+}
+
+' Стадия 6: Удержание
+rectangle "6️ Вовлечение и\nудержание" as stage6 {
+    rectangle "Уведомления" as cap_notifications #PaleGreen
+    rectangle "Лояльность" as cap_loyalty #LightCoral
+    rectangle "Поддержка" as cap_support #LightYellow
+    rectangle "Аналитика" as cap_analytics #PaleGreen
+}
+
+' --- Связи основного потока ---
+stage1 --> stage2 : "Товары в каталоге"
+stage2 --> stage3 : "Выбор товара"
+stage3 --> stage4 : "Оплата успешна"
+stage4 --> stage5 : "Доставка завершена"
+stage5 --> stage6 : "Получение товара"
+
+' Обратная связь (Возвраты)
+' Используем -down-> для визуального разделения от основного потока
+stage5 -down-> stage2 : "Возврат товара"
+
+' ============================================================
+' СКВОЗНЫЕ ПРОЦЕССЫ (Cross-Cutting Concerns)
+' ============================================================
+
+' Используем frame для группировки сквозных процессов
+frame "7️ Сквозные возможности" as cross_cutting {
+    rectangle "Compliance\n(NDPR, POPIA)" as cap_compliance #LightPink
+    rectangle "Антифрод" as cap_fraud #LightYellow
+    rectangle "API для партнеров" as cap_api #LightCoral
+    rectangle "Инфраструктура" as cap_infra #LightCoral
+}
+
+' Связи со сквозными процессами (пунктиром)
+' Используем ..> для обозначения влияния
+cross_cutting ..> stage1 : "Регуляции"
+cross_cutting ..> stage2 : "Интеграции"
+cross_cutting ..> stage3 : "Безопасность"
+cross_cutting ..> stage4 : "Надежность"
+cross_cutting ..> stage5 : "Юр. вопросы"
+cross_cutting ..> stage6 : "Данные"
+
+' ============================================================
+' ЛЕГЕНДА (Исправленная и читаемая)
+' ============================================================
+
+legend top right
+    <size:14><b>Легенда: Типы решений</b></size>
+    | Цвет | Решение | Описание |
+    |---|---:|---|
+    | <#PaleGreen> | **Build** | Разрабатываем сами (ядро) |
+    | <#LightCoral> | **Build+** | Сложная реализация / Риск |
+    | <#LightYellow> | **Buy** | Покупка SaaS/API (v2) |
+    | <#LightPink> | **Compliance** | Обязательное требование |
+    
+    <size:14><b>Легенда: Связи</b></size>
+    | Символ | Значение | Описание |
+    |---|---:|---|
+    | -->> | Основной поток | Прямой путь клиента |
+    | -down-> | Обратная связь | Возвраты |
+    | ..> | Влияние | Сквозные процессы |
+endlegend
+
+@enduml
