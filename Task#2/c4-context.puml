@@ -1,0 +1,82 @@
+@startuml Africa_Delivery_System_Context
+!include lib/c4/C4_Container.puml 
+
+LAYOUT_WITH_LEGEND()
+
+title System Context Diagram — Africa Delivery (MVP, Вариант A: Модульный монолит)
+
+' ===== Пользователи =====
+Person(buyer, "Покупатель (B2C)", "Смартфон или кнопочный телефон\n3G/4G или без интернета\n60-70% PWA / 30-40% USSD/SMS")
+Person(seller, "Продавец (SMB/Micro)", "Смартфон или кнопочный телефон\nWhatsApp / USSD для онбординга\n30-40% без интернета")
+Person(admin, "Администратор", "CEO, CTO, Архитектор\nМодерация каталога, дашборд")
+Person(investor, "Инвестор (К. Орлов)", "Live-дашборд, контроль KPI")
+Person(marketer, "Маркетинг (София)", "Кампании, SMS, push-уведомления")
+Person(lawyer, "Юрист (Адаезе)", "Консультации по NDPR, POPIA, лицензиям")
+
+' ===== Центральная система (Модульный монолит) =====
+System_Boundary(platform, "Africa Delivery Platform (Модульный монолит)") {
+    System(monolith, "Africa Delivery\nBackend (Go)", "Единое приложение:\n- Каталог товаров\n- Корзина и заказы\n- Платёжный модуль\n- Логистический модуль\n- USSD/SMS-модуль\n- Аналитика и дашборд")
+    SystemDb(db, "PostgreSQL", "Единая БД\n+ Read Replicas\n(кэш, аналитика)")
+}
+
+' ===== Внешние системы =====
+' Каналы доступа
+System_Ext(pwa, "PWA (Браузер)", "Основной канал (60-70%)\nКэш на устройстве\nОфлайн-режим")
+System_Ext(ussd_sms_gateway, "USSD/SMS Шлюз\n(Twilio / локальный)", "Канал для офлайн (30-40%)\nUSSD-меню, SMS-команды")
+System_Ext(whatsapp, "WhatsApp Business API", "Онбординг продавцов\nУведомления о заказах")
+
+' Платежи (через единый агрегатор)
+System_Ext(flutterwave, "Flutterwave API", "Платёжный агрегатор (ОСНОВНОЙ)\nM-Pesa, карты, банковские переводы")
+System_Ext(paystack, "Paystack API", "Платёжный агрегатор (РЕЗЕРВ)\nТолько при сбое Flutterwave")
+
+' Логистика
+System_Ext(sendbox, "Sendbox API", "Логистика (Нигерия)")
+System_Ext(sendy, "Sendy API", "Логистика (Кения)")
+
+' Инфраструктура
+System_Ext(cloud, "AWS / GCP (Non-PII)", "K8s кластер (монолит)\nPostgreSQL, NATS\nPay-as-you-go")
+System_Ext(onprem, "On-Prem (Нигерия)", "Хранение PII\n(имена, адреса, телефоны)\nVPN-туннель к облаку")
+
+' Регуляторные требования (текстовые метки, не системы)
+System_Ext(ndpr, "NDPR (Нигерия)", "Локализация PII — обязательно")
+System_Ext(popia, "POPIA (ЮАР) — v2", "Согласия на рекламу — в плане")
+System_Ext(kica, "KICA (Кения) — v2", "Удаление контента — в плане")
+
+' ===== СВЯЗИ =====
+' Покупатель → каналы
+Rel(buyer, pwa, "1. Открывает PWA", "HTTPS")
+Rel(buyer, ussd_sms_gateway, "2. Набирает *123#\nили отправляет SMS", "USSD/SMS")
+Rel(pwa, monolith, "Запросы каталога,\nкорзина, заказ", "REST/GraphQL")
+Rel(ussd_sms_gateway, monolith, "Текстовые команды → заказ", "API (текстовый протокол)")
+
+' Продавец
+Rel(seller, whatsapp, "Регистрация, товары", "WhatsApp чат")
+Rel(whatsapp, monolith, "Webhook: товары, заказы", "HTTPS")
+Rel(seller, ussd_sms_gateway, "Управление (альтернатива)", "USSD/SMS")
+
+' Администрация
+Rel(admin, monolith, "Модерация, дашборд", "HTTPS")
+Rel(investor, monolith, "Live-дашборд", "HTTPS")
+Rel(marketer, monolith, "Push-уведомления", "API")
+Rel(marketer, ussd_sms_gateway, "SMS-рассылки", "API")
+Rel(lawyer, monolith, "Консультации", "Email/встречи")
+
+' Платежи (ВСЕ через Flutterwave — единая точка)
+Rel(monolith, flutterwave, "Проведение всех платежей\n(агентская схема)", "REST API")
+Rel(monolith, paystack, "Резерв (при сбое Flutterwave)", "REST API")
+
+' Логистика
+Rel(monolith, sendbox, "Отправка заказа,\nотслеживание", "REST API")
+Rel(monolith, sendy, "Отправка заказа,\nотслеживание", "REST API")
+
+' Инфраструктура
+Rel(monolith, cloud, "Non-PII данные\n(кэш, логи, ML)", "K8s deployment")
+Rel(monolith, onprem, "PII данные\n(имена, адреса)", "VPN + API")
+
+' Регуляторные требования
+Rel(onprem, ndpr, "Аудит соответствия", "Официально")
+Rel(monolith, popia, "План на v2", "—")
+Rel(monolith, kica, "План на v2", "—")
+
+
+@enduml
