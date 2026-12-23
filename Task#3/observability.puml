@@ -1,0 +1,52 @@
+@startuml
+title Africa Delivery Platform — наблюдаемость (Go + PostgreSQL + OpenTelemetry)
+
+left to right direction
+
+rectangle "Africa Delivery Platform" as platform {
+
+  rectangle "Модульный монолит (Go + PostgreSQL)" as app {
+    rectangle "Модуль\nКаталога" as catalog
+    rectangle "Модуль\nОплаты" as payments
+    rectangle "Модуль\nУведомлений" as notifications
+
+    catalog --> app : использует/обслуживает
+    payments --> app : использует/обслуживает
+    notifications --> app : использует/обслуживает
+  }
+
+  rectangle "OpenTelemetry SDK (Go)\n(метрики + логи + трейсы — единый экспорт)" as sdk
+
+  rectangle "OpenTelemetry Collector\n(Aggregation, Sampling,\nBatching, Multi-destination export)" as collector
+
+  node "Prometheus\n(Метрики)" as prometheus
+  node "Loki\n(Логи)" as loki
+  node "Tempo\n(Трейсы)" as tempo
+
+  rectangle "Grafana" as grafana {
+    rectangle "Дашборды для\nSRE/DevOps\n(технические)" as dashSRE
+    rectangle "Дашборды для\nБизнеса\n(заказы, выручка)" as dashBiz
+    rectangle "Дашборд для\nРуководства\n(CEO, Инвестор)" as dashMgmt
+
+    dashSRE --> grafana
+    dashBiz --> grafana
+    dashMgmt --> grafana
+  }
+
+  rectangle "Alertmanager\n(PagerDuty, Email, Slack — эскалация)" as alertmanager
+}
+
+' Потоки данных
+app --> sdk : трассировка/метрики/логи\nв SDK
+sdk --> collector : единый экспорт
+collector --> prometheus : метрики
+collector --> loki : логи
+collector --> tempo : трейсы
+
+prometheus --> grafana
+loki --> grafana
+tempo --> grafana
+
+grafana --> alertmanager : алерты/уведомления
+
+@enduml
